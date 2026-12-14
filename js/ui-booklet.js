@@ -33,9 +33,14 @@
     bk.duplexFlip   = $('bk-duplex').value;
     bk.sides        = $('bk-sides').value;
     bk.sheetsPerSig = parseInt($('bk-signature').value, 10) || 0;
-    bk.drawFoldLine = $('bk-fold-line').checked;
-    bk.drawCropMarks= $('bk-crop-marks').checked;
+    bk.drawFoldLine       = $('bk-fold-line').checked;
+    bk.drawCropMarks      = $('bk-crop-marks').checked;
+    bk.drawSpineShadow    = $('bk-spine-shadow').checked;
+    bk.spineShadowStrength= App.Units.clamp(Number($('bk-shadow-strength').value) || 22, 5, 45);
+    bk.spineShadowWidthMm = App.Units.clamp(Number($('bk-shadow-width').value) || 14, 4, 40);
 
+    $('bk-shadow-val').textContent = bk.spineShadowStrength + '%';
+    $('bk-shadow-opts').hidden     = !bk.drawSpineShadow;
     $('bk-custom-size-row').hidden = (bk.sheetSize !== 'custom');
     updateSummary();
     if (App.State.data.activeTab === 'booklet') {
@@ -46,7 +51,8 @@
   function init() {
     var ids = [
       'bk-sheet-size', 'bk-custom-w', 'bk-custom-h', 'bk-margin', 'bk-gutter',
-      'bk-binding', 'bk-duplex', 'bk-sides', 'bk-signature', 'bk-fold-line', 'bk-crop-marks'
+      'bk-binding', 'bk-duplex', 'bk-sides', 'bk-signature',
+      'bk-fold-line', 'bk-crop-marks', 'bk-spine-shadow', 'bk-shadow-strength', 'bk-shadow-width'
     ];
     ids.forEach(function (id) {
       var el = $(id);

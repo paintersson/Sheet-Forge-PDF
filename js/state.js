@@ -25,7 +25,10 @@
       sides: 'all',
       sheetsPerSig: 0,
       drawFoldLine: true,
-      drawCropMarks: false
+      drawCropMarks: false,
+      drawSpineShadow: true,
+      spineShadowStrength: 22,
+      spineShadowWidthMm: 14
     },
 
     grid: {
