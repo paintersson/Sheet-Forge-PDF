@@ -28,7 +28,8 @@
       drawCropMarks: false,
       drawSpineShadow: true,
       spineShadowStrength: 22,
-      spineShadowWidthMm: 22
+      spineShadowWidthMm: 22,
+      previewMode: 'printer' // 'printer' (imposed PDF sheets) | 'book' (folded reader preview only)
     },
 
     grid: {

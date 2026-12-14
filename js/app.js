@@ -54,6 +54,7 @@
     $('stage-pages').classList.toggle('active', tabName === 'pages');
     $('stage-canvas').classList.toggle('active', tabName !== 'pages');
     if ($('wrap-live-preview')) $('wrap-live-preview').hidden = (tabName === 'image');
+    if ($('bk-view-toggle')) $('bk-view-toggle').hidden = (tabName !== 'booklet');
 
     if (tabName === 'booklet') App.UiBooklet.updateSummary();
     if (tabName === 'grid') App.UiGrid.updateSummary();
@@ -123,6 +124,18 @@
       } else {
         st.previewSheetIndex++;
         App.Preview.scheduleRender();
+      }
+    });
+
+    // Keyboard Left/Right arrow navigation for turning spreads/sheets quickly
+    document.addEventListener('keydown', function (e) {
+      if (App.State.data.activeTab === 'pages') return;
+      var tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'ArrowLeft' && !$('btn-sheet-prev').disabled) {
+        $('btn-sheet-prev').click();
+      } else if (e.key === 'ArrowRight' && !$('btn-sheet-next').disabled) {
+        $('btn-sheet-next').click();
       }
     });
   }

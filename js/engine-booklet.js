@@ -256,8 +256,104 @@
     });
   }
 
+  /**
+   * Preview-only plan: builds the folded booklet in sequential reading order
+   * (Front Cover -> Spread 2|3 -> Spread 4|5 -> ... -> Back Cover).
+   * NEVER used by exportBookletPdf(), which always outputs print-ready imposed sheets.
+   */
+  function computeBookletReaderPlan(pages, cfg) {
+    var sheetSz = resolveBookletSheetPt(pages, cfg);
+    var sheetW = sheetSz.widthPt;
+    var sheetH = sheetSz.heightPt;
+    var margin = App.Units.mmToPt(Math.max(0, Number(cfg.marginMm) || 0));
+    var gutter = App.Units.mmToPt(Math.max(0, Number(cfg.gutterMm) || 0));
+
+    if (!pages.length) {
+      return {
+        sheetWidthPt: sheetW,
+        sheetHeightPt: sheetH,
+        marginPt: margin,
+        gutterPt: gutter,
+        paddedTotal: 0,
+        spreads: []
+      };
+    }
+
+    var paddedTotal = Math.ceil(pages.length / 4) * 4;
+    var padded = pages.slice();
+    while (padded.length < paddedTotal) padded.push(null);
+
+    var halfW = sheetW / 2;
+    var slotW = Math.max(10, halfW - margin - gutter / 2);
+    var slotH = Math.max(10, sheetH - margin * 2);
+    var leftSlot  = { x: margin, y: margin, w: slotW, h: slotH };
+    var rightSlot = { x: halfW + gutter / 2, y: margin, w: slotW, h: slotH };
+    var isRtl = (cfg.binding === 'rtl');
+
+    var spreads = [];
+
+    // 1. Front Cover (Page 1) — sits on right half for LTR, left half for RTL
+    var frontSlotRect = isRtl ? leftSlot : rightSlot;
+    var frontItem = fitPageIntoSlot(padded[0], padded[0] ? 1 : null, frontSlotRect);
+    spreads.push({
+      kind: 'cover-front',
+      sidePlacement: isRtl ? 'left' : 'right',
+      label: 'Front Cover (Page 1)',
+      left: isRtl ? frontItem : null,
+      right: isRtl ? null : frontItem
+    });
+
+    // 2. Interior 2-page spreads: (2, 3), (4, 5), ..., (T-2, T-1)
+    for (var i = 1; i < paddedTotal - 1; i += 2) {
+      var pFirst = padded[i];
+      var pSecond = padded[i + 1];
+      var nFirst = pFirst ? (i + 1) : null;
+      var nSecond = pSecond ? (i + 2) : null;
+
+      var leftRef  = isRtl ? pSecond : pFirst;
+      var leftNum  = isRtl ? nSecond : nFirst;
+      var rightRef = isRtl ? pFirst  : pSecond;
+      var rightNum = isRtl ? nFirst  : nSecond;
+
+      var lblA = nFirst ? ('Page ' + nFirst) : 'Blank';
+      var lblB = nSecond ? ('Page ' + nSecond) : 'Blank';
+
+      spreads.push({
+        kind: 'spread',
+        sidePlacement: 'both',
+        label: lblA + ' – ' + lblB,
+        left: fitPageIntoSlot(leftRef, leftNum, leftSlot),
+        right: fitPageIntoSlot(rightRef, rightNum, rightSlot)
+      });
+    }
+
+    // 3. Back Cover (Page T) — sits on left half for LTR, right half for RTL
+    var lastIdx = paddedTotal - 1;
+    var backRef = padded[lastIdx];
+    var backNum = backRef ? paddedTotal : null;
+    var backSlotRect = isRtl ? rightSlot : leftSlot;
+    var backItem = fitPageIntoSlot(backRef, backNum, backSlotRect);
+    spreads.push({
+      kind: 'cover-back',
+      sidePlacement: isRtl ? 'right' : 'left',
+      label: backNum ? ('Back Cover (Page ' + backNum + ')') : 'Back Cover (Auto-Blank)',
+      left: isRtl ? null : backItem,
+      right: isRtl ? backItem : null
+    });
+
+    return {
+      sheetWidthPt: sheetW,
+      sheetHeightPt: sheetH,
+      marginPt: margin,
+      gutterPt: gutter,
+      paddedTotal: paddedTotal,
+      spreads: spreads
+    };
+  }
+
   App.EngineBooklet = {
     computeBookletPlan: computeBookletPlan,
+    computeBookletReaderPlan: computeBookletReaderPlan,
     exportBookletPdf: exportBookletPdf
   };
 })(window.SheetForge);

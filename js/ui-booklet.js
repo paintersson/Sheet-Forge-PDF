@@ -16,10 +16,13 @@
 
     var plan = App.EngineBooklet.computeBookletPlan(state.pages, state.booklet);
     var padNote = plan.blankPadCount > 0 ? (' (+' + plan.blankPadCount + ' auto-blank pad)') : '';
+    var viewNote = state.booklet.previewMode === 'book'
+      ? '<br><span style="color:var(--accent)">Previewing folded book order — Export PDF still outputs print-ready imposed sheets.</span>'
+      : '';
     box.innerHTML =
       '<strong>' + plan.physicalSheets + ' physical sheet(s)</strong> to print double-sided (' +
       plan.sheets.length + ' output PDF side(s)).<br>' +
-      'Document: ' + state.pages.length + ' pages' + padNote + ' → ' + plan.paddedTotal + ' booklet pages.';
+      'Document: ' + state.pages.length + ' pages' + padNote + ' → ' + plan.paddedTotal + ' booklet pages.' + viewNote;
   }
 
   function syncFromInputs() {
@@ -60,6 +63,24 @@
       el.addEventListener('input', syncFromInputs);
       el.addEventListener('change', syncFromInputs);
     });
+
+    var toggle = $('bk-view-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-bk-view]');
+        if (!btn) return;
+        var mode = btn.dataset.bkView === 'book' ? 'book' : 'printer';
+        if (App.State.data.booklet.previewMode === mode) return;
+        App.State.data.booklet.previewMode = mode;
+        App.State.data.previewSheetIndex = 0;
+
+        toggle.querySelectorAll('.seg-btn').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        updateSummary();
+        App.Preview.scheduleRender();
+      });
+    }
 
     App.on('pages:changed', function () {
       updateSummary();

@@ -75,10 +75,11 @@
     ctx.fillText(msg, w / 2, h / 2);
   }
 
-  function updatePager(current, total, title, meta) {
+  function updatePager(current, total, title, meta, unitLabel) {
+    var unit = unitLabel || 'Sheet';
     App.DOM.$('canvas-stage-title').textContent = title;
     App.DOM.$('canvas-stage-meta').textContent = meta;
-    App.DOM.$('sheet-counter').textContent = total > 0 ? ('Sheet ' + (current + 1) + ' / ' + total) : 'Sheet 0 / 0';
+    App.DOM.$('sheet-counter').textContent = total > 0 ? (unit + ' ' + (current + 1) + ' / ' + total) : (unit + ' 0 / 0');
     App.DOM.$('btn-sheet-prev').disabled = current <= 0;
     App.DOM.$('btn-sheet-next').disabled = current >= total - 1;
   }
@@ -130,6 +131,10 @@
   // ---- BOOKLET PREVIEW ----
   function renderBooklet(canvas, maxW, maxH) {
     var state = App.State.data;
+    if (state.booklet.previewMode === 'book') {
+      renderBookletFoldedBook(canvas, maxW, maxH);
+      return;
+    }
     var plan = App.EngineBooklet.computeBookletPlan(state.pages, state.booklet);
     canvas.classList.remove('draggable');
 
@@ -243,6 +248,203 @@
       ctx.stroke();
       ctx.setLineDash([]);
     }
+  }
+
+  function drawBookletSlot(ctx, sl, sc, isRightSide, rotate180) {
+    var x = sl.x * sc, y = sl.y * sc, w = sl.width * sc, h = sl.height * sc;
+    var totalRot = sl.pageRef ? App.Units.normalizeRot((sl.pageRef.rotation || 0) + (sl.extraRotate || 0)) : 0;
+    var drewReal = false;
+
+    if (!sl.isBlank && sl.pageRef) {
+      drewReal = drawPagePreviewIntoRect(ctx, sl.pageRef, x, y, w, h, totalRot, Math.max(w, h) * 1.4);
+    }
+
+    if (drewReal) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(x, y, w, h);
+      drawCornerPageBadge(ctx, 'P' + sl.pageNum, isRightSide ? (x + w) : x, y, isRightSide);
+    } else {
+      ctx.fillStyle = sl.isBlank ? '#f8fafc' : '#e0f2fe';
+      ctx.strokeStyle = sl.isBlank ? '#cbd5e1' : '#0284c7';
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      if (rotate180) ctx.rotate(Math.PI);
+      ctx.fillStyle = sl.isBlank ? '#94a3b8' : '#0c4a6e';
+      ctx.font = '700 ' + Math.max(12, Math.min(20, w * 0.12)) + 'px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sl.isBlank ? 'BLANK' : ('Page ' + sl.pageNum), 0, -6);
+
+      ctx.font = '600 11px sans-serif';
+      ctx.fillStyle = '#64748b';
+      var subText = sl.isBlank ? '(Auto-pad)' : (App.PdfThumbs && App.PdfThumbs.isEnabled() ? 'Rendering…' : '▲ Top');
+      ctx.fillText(subText, 0, 14);
+      ctx.restore();
+    }
+  }
+
+  function renderBookletFoldedBook(canvas, maxW, maxH) {
+    var state = App.State.data;
+    var plan = App.EngineBooklet.computeBookletReaderPlan(state.pages, state.booklet);
+    canvas.classList.remove('draggable');
+
+    if (!plan.spreads.length) {
+      updatePager(0, 0, 'Folded Book Preview', 'Load a PDF to flip through the finished booklet', 'View');
+      drawEmptyCanvas(canvas, maxW, maxH, 'Drop a PDF to preview the folded booklet');
+      return;
+    }
+
+    var idx = App.Units.clamp(state.previewSheetIndex, 0, plan.spreads.length - 1);
+    state.previewSheetIndex = idx;
+    var sp = plan.spreads[idx];
+
+    var halfWmm = App.Units.round1(App.Units.ptToMm(plan.sheetWidthPt / 2));
+    var hMm = App.Units.round1(App.Units.ptToMm(plan.sheetHeightPt));
+    updatePager(
+      idx,
+      plan.spreads.length,
+      'Folded Book (Preview Only): ' + sp.label,
+      'Folded page ' + halfWmm + ' × ' + hMm + ' mm • Export PDF outputs Print Sheets',
+      'View'
+    );
+
+    // Reserve subtle outer padding for realistic 3D book drop shadow & page stack edges
+    var pad = 16;
+    var innerMaxW = Math.max(180, maxW - pad * 2);
+    var innerMaxH = Math.max(180, maxH - pad * 2);
+    var scale = Math.min(innerMaxW / plan.sheetWidthPt, innerMaxH / plan.sheetHeightPt);
+    lastScale = scale;
+
+    var bookW = Math.round(plan.sheetWidthPt * scale);
+    var bookH = Math.round(plan.sheetHeightPt * scale);
+    var cssW = bookW + pad * 2;
+    var cssH = bookH + pad * 2;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    var bx = pad;
+    var by = pad;
+    var halfPx = bookW / 2;
+    var cx = bx + halfPx;
+
+    // Determine visible paper rectangle (single half-sheet on covers, full spread inside)
+    var paperX = bx;
+    var paperW = bookW;
+    if (sp.sidePlacement === 'right') {
+      paperX = cx;
+      paperW = halfPx;
+    } else if (sp.sidePlacement === 'left') {
+      paperX = bx;
+      paperW = halfPx;
+    }
+
+    // Soft outer book shadow on desk
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(paperX, by, paperW, bookH);
+    ctx.restore();
+
+    // Subtle stacked-sheet thickness lines on outer open page edges
+    var totalSheets = Math.max(1, Math.min(5, Math.floor(plan.paddedTotal / 4)));
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 0.75;
+    if (sp.sidePlacement === 'both' || sp.sidePlacement === 'left') {
+      var leftStack = sp.kind === 'cover-back' ? totalSheets : Math.max(1, Math.min(totalSheets, idx));
+      for (var ls = 1; ls <= leftStack; ls++) {
+        ctx.fillRect(paperX - ls * 1.4, by + ls * 0.5, 1.4, bookH - ls);
+      }
+    }
+    if (sp.sidePlacement === 'both' || sp.sidePlacement === 'right') {
+      var rightStack = sp.kind === 'cover-front' ? totalSheets : Math.max(1, Math.min(totalSheets, plan.spreads.length - 1 - idx));
+      for (var rs = 1; rs <= rightStack; rs++) {
+        ctx.fillRect(paperX + paperW + (rs - 1) * 1.4, by + rs * 0.5, 1.4, bookH - rs);
+      }
+    }
+
+    // Crisp sheet surface
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(paperX, by, paperW, bookH);
+
+    // Draw page contents translated into book coordinate origin
+    ctx.save();
+    ctx.translate(bx, by);
+    if (sp.left)  drawBookletSlot(ctx, sp.left,  scale, false, false);
+    if (sp.right) drawBookletSlot(ctx, sp.right, scale, true,  false);
+    ctx.restore();
+
+    // Subtle 3D book fold / spine shadow (full height of the booklet)
+    if (state.booklet.drawSpineShadow) {
+      var spanPt = Math.min(
+        plan.sheetWidthPt * 0.32,
+        App.Units.mmToPt(Math.max(4, Number(state.booklet.spineShadowWidthMm) || 22))
+      );
+      var peak = App.Units.clamp((Number(state.booklet.spineShadowStrength) || 22) / 100, 0.04, 0.5);
+
+      if (sp.sidePlacement === 'both') {
+        var leftPx = spanPt * 1.08 * scale;
+        var rightPx = spanPt * 0.92 * scale;
+        var grad = ctx.createLinearGradient(cx - leftPx, 0, cx + rightPx, 0);
+        var midStop = leftPx / (leftPx + rightPx);
+        grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+        grad.addColorStop(midStop * 0.52, 'rgba(15, 23, 42, ' + (peak * 0.16).toFixed(3) + ')');
+        grad.addColorStop(midStop * 0.84, 'rgba(15, 23, 42, ' + (peak * 0.56).toFixed(3) + ')');
+        grad.addColorStop(midStop, 'rgba(15, 23, 42, ' + Math.min(0.68, peak * 1.2).toFixed(3) + ')');
+        grad.addColorStop(midStop + (1 - midStop) * 0.16, 'rgba(15, 23, 42, ' + (peak * 0.44).toFixed(3) + ')');
+        grad.addColorStop(midStop + (1 - midStop) * 0.48, 'rgba(15, 23, 42, ' + (peak * 0.11).toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(cx - leftPx, by, leftPx + rightPx, bookH);
+
+        // Paper crest highlight right of center crease
+        ctx.fillStyle = 'rgba(255, 255, 255, ' + (peak * 0.25).toFixed(3) + ')';
+        ctx.fillRect(cx + 1.5, by, Math.max(1.5, rightPx * 0.08), bookH);
+      } else {
+        // Closed cover hinge shadow along bound spine edge
+        var hingeW = Math.max(8, spanPt * 0.55 * scale);
+        var isBoundLeft = (sp.sidePlacement === 'right');
+        var hx0 = isBoundLeft ? paperX : (paperX + paperW);
+        var hx1 = isBoundLeft ? (paperX + hingeW) : (paperX + paperW - hingeW);
+        var cGrad = ctx.createLinearGradient(hx0, 0, hx1, 0);
+        cGrad.addColorStop(0, 'rgba(15, 23, 42, ' + (peak * 0.72).toFixed(3) + ')');
+        cGrad.addColorStop(0.28, 'rgba(15, 23, 42, ' + (peak * 0.22).toFixed(3) + ')');
+        cGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = cGrad;
+        ctx.fillRect(Math.min(hx0, hx1), by, hingeW, bookH);
+
+        // Subtle cover fold groove line 4px from spine edge
+        var grooveX = isBoundLeft ? (paperX + 5) : (paperX + paperW - 5);
+        ctx.strokeStyle = 'rgba(15, 23, 42, ' + (peak * 0.35).toFixed(3) + ')';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(grooveX, by);
+        ctx.lineTo(grooveX, by + bookH);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle crisp paper border
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(paperX + 0.5, by + 0.5, paperW - 1, bookH - 1);
   }
 
   // ---- GRID PREVIEW ----
