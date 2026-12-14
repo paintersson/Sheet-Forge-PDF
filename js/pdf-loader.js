@@ -86,6 +86,7 @@
     var state = App.State.data;
     App.State.pushUndo();
     delete state.pdfFiles[fileId];
+    if (App.PdfThumbs) App.PdfThumbs.clearFile(fileId);
     state.fileOrder = state.fileOrder.filter(function (id) { return id !== fileId; });
     state.pages = state.pages.filter(function (p) { return p.fileId !== fileId; });
     App.emit('files:changed');

@@ -82,6 +82,7 @@
     state.pages = [];
     state.undoStack = [];
     state.previewSheetIndex = 0;
+    if (App.PdfThumbs) App.PdfThumbs.clearAll();
     App.emit('files:changed');
     App.emit('pages:changed');
   }

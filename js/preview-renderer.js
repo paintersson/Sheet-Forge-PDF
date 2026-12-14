@@ -83,6 +83,50 @@
     App.DOM.$('btn-sheet-next').disabled = current >= total - 1;
   }
 
+  /**
+   * Draws a cached PDF.js page bitmap into [x, y, w, h] respecting clockwise rotation (0/90/180/270).
+   * Returns true if the real page content was drawn, false if still loading or disabled.
+   */
+  function drawPagePreviewIntoRect(ctx, pageRef, x, y, w, h, totalCwRot, desiredPx) {
+    if (!App.PdfThumbs || !App.PdfThumbs.isEnabled()) return false;
+    var thumb = App.PdfThumbs.getPageCanvas(pageRef, desiredPx);
+    if (!thumb) return false;
+
+    var rot = App.Units.normalizeRot(totalCwRot || 0);
+    var swapped = (rot === 90 || rot === 270);
+    var dw = swapped ? h : w;
+    var dh = swapped ? w : h;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.translate(x + w / 2, y + h / 2);
+    if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(thumb, -dw / 2, -dh / 2, dw, dh);
+    ctx.restore();
+    return true;
+  }
+
+  function drawCornerPageBadge(ctx, text, x, y, alignRight) {
+    ctx.save();
+    ctx.font = '700 10px monospace';
+    var padX = 5;
+    var tw = ctx.measureText(text).width + padX * 2;
+    var bh = 16;
+    var bx = alignRight ? (x - tw - 4) : (x + 4);
+    var by = y + 4;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(bx, by, tw, bh);
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx + tw / 2, by + bh / 2 + 0.5);
+    ctx.restore();
+  }
+
   // ---- BOOKLET PREVIEW ----
   function renderBooklet(canvas, maxW, maxH) {
     var state = App.State.data;
@@ -118,28 +162,45 @@
       ctx.fillRect(gx, 0, sh.gutterPt * sc, view.cssH);
     }
 
-    // Slots
-    sh.slots.forEach(function (sl) {
+    // Slots (render actual PDF pages when available, fallback cleanly to blueprint)
+    sh.slots.forEach(function (sl, slotIdx) {
       var x = sl.x * sc, y = sl.y * sc, w = sl.width * sc, h = sl.height * sc;
-      ctx.fillStyle = sl.isBlank ? '#f8fafc' : '#e0f2fe';
-      ctx.strokeStyle = sl.isBlank ? '#cbd5e1' : '#0284c7';
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeRect(x, y, w, h);
+      var totalRot = sl.pageRef ? App.Units.normalizeRot((sl.pageRef.rotation || 0) + (sl.extraRotate || 0)) : 0;
+      var drewReal = false;
 
-      ctx.save();
-      ctx.translate(x + w / 2, y + h / 2);
-      if (sh.rotate180) ctx.rotate(Math.PI);
-      ctx.fillStyle = sl.isBlank ? '#94a3b8' : '#0c4a6e';
-      ctx.font = '700 ' + Math.max(12, Math.min(24, w * 0.14)) + 'px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(sl.isBlank ? 'BLANK' : ('Page ' + sl.pageNum), 0, -6);
+      if (!sl.isBlank && sl.pageRef) {
+        drewReal = drawPagePreviewIntoRect(ctx, sl.pageRef, x, y, w, h, totalRot, Math.max(w, h) * 1.4);
+      }
 
-      ctx.font = '600 11px sans-serif';
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(sl.isBlank ? '(Auto-pad)' : '▲ Top', 0, 14);
-      ctx.restore();
+      if (drewReal) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, w, h);
+        // Compact outer-corner page badge so page order stays verifiable without obscuring content
+        var isRightSide = (slotIdx === 1);
+        drawCornerPageBadge(ctx, 'P' + sl.pageNum, isRightSide ? (x + w) : x, y, isRightSide);
+      } else {
+        ctx.fillStyle = sl.isBlank ? '#f8fafc' : '#e0f2fe';
+        ctx.strokeStyle = sl.isBlank ? '#cbd5e1' : '#0284c7';
+        ctx.lineWidth = 1.25;
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
+
+        ctx.save();
+        ctx.translate(x + w / 2, y + h / 2);
+        if (sh.rotate180) ctx.rotate(Math.PI);
+        ctx.fillStyle = sl.isBlank ? '#94a3b8' : '#0c4a6e';
+        ctx.font = '700 ' + Math.max(12, Math.min(20, w * 0.12)) + 'px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sl.isBlank ? 'BLANK' : ('Page ' + sl.pageNum), 0, -6);
+
+        ctx.font = '600 11px sans-serif';
+        ctx.fillStyle = '#64748b';
+        var subText = sl.isBlank ? '(Auto-pad)' : (App.PdfThumbs && App.PdfThumbs.isEnabled() ? 'Rendering…' : '▲ Top');
+        ctx.fillText(subText, 0, 14);
+        ctx.restore();
+      }
     });
 
     // Subtle 3D book spine shadow overlay
@@ -221,15 +282,31 @@
     ctx.strokeRect(m, m, view.cssW - m * 2, view.cssH - m * 2);
     ctx.setLineDash([]);
 
-    // Cells
+    // Cells (render actual PDF content inside each grid slot when available)
     sh.cells.forEach(function (cell) {
       var x = cell.x * sc, y = cell.y * sc, w = cell.width * sc, h = cell.height * sc;
       var isBlank = !cell.pageRef || cell.pageRef.isBlank;
+      var drewReal = false;
 
-      ctx.fillStyle = isBlank ? '#f8fafc' : '#e0f2fe';
-      ctx.fillRect(x, y, w, h);
+      if (!isBlank) {
+        var totalRot = App.Units.normalizeRot((cell.pageRef.rotation || 0) + (Number(state.grid.itemRotate) || 0));
+        // Preserve aspect ratio inside cell if mixed page sizes exist
+        var eff = App.Units.effectivePageSize(cell.pageRef);
+        var rot90 = (Number(state.grid.itemRotate) === 90 || Number(state.grid.itemRotate) === 270);
+        var srcW = rot90 ? eff.h : eff.w;
+        var srcH = rot90 ? eff.w : eff.h;
+        var fit = Math.min(w / srcW, h / srcH);
+        var dw = srcW * fit, dh = srcH * fit;
+        var dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+        drewReal = drawPagePreviewIntoRect(ctx, cell.pageRef, dx, dy, dw, dh, totalRot, Math.max(w, h) * 1.3);
+      }
 
-      ctx.strokeStyle = state.grid.drawCutBorder ? '#64748b' : '#0284c7';
+      if (!drewReal) {
+        ctx.fillStyle = isBlank ? '#f8fafc' : '#e0f2fe';
+        ctx.fillRect(x, y, w, h);
+      }
+
+      ctx.strokeStyle = state.grid.drawCutBorder ? '#64748b' : (drewReal ? 'rgba(148, 163, 184, 0.5)' : '#0284c7');
       ctx.lineWidth = 1;
       if (state.grid.drawCutBorder) ctx.setLineDash([3, 3]);
       ctx.strokeRect(x, y, w, h);
@@ -250,11 +327,17 @@
         });
       }
 
-      ctx.fillStyle = '#0c4a6e';
-      ctx.font = '700 ' + Math.max(9, Math.min(15, Math.min(w, h) * 0.22)) + 'px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isBlank ? 'BLANK' : cell.label, x + w / 2, y + h / 2);
+      if (drewReal) {
+        if (w >= 46 && h >= 30) {
+          drawCornerPageBadge(ctx, cell.label, x, y, false);
+        }
+      } else {
+        ctx.fillStyle = isBlank ? '#94a3b8' : '#0c4a6e';
+        ctx.font = '700 ' + Math.max(9, Math.min(14, Math.min(w, h) * 0.22)) + 'px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isBlank ? 'BLANK' : cell.label, x + w / 2, y + h / 2);
+      }
     });
   }
 

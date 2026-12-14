@@ -48,7 +48,7 @@
           '<button class="btn btn-xs btn-danger-ghost" data-act="delete" data-idx="' + idx + '" title="Remove Page">✕</button>' +
         '</div>' +
         '<div class="page-thumb">' +
-          '<div class="page-sheet-mock' + (page.isBlank ? ' blank-mock' : '') + '" style="width:' + mw + 'px;height:' + mh + 'px">' +
+          '<div class="page-sheet-mock' + (page.isBlank ? ' blank-mock' : '') + '" style="width:' + mw + 'px;height:' + mh + 'px" data-thumb-idx="' + idx + '">' +
             '<span>' + (page.isBlank ? 'BLANK' : ('#' + (page.pageIndex + 1))) + '</span>' +
             (page.rotation ? '<small style="font-size:9px;opacity:.7">' + page.rotation + '°</small>' : '') +
           '</div>' +
@@ -69,6 +69,71 @@
 
     grid.innerHTML = '';
     grid.appendChild(frag);
+    hydrateVisiblePageThumbs();
+  }
+
+  var thumbObserver = null;
+
+  function drawThumbIntoCard(box, page) {
+    if (!box || !page || page.isBlank || !App.PdfThumbs || !App.PdfThumbs.isEnabled()) return;
+    var thumb = App.PdfThumbs.getPageCanvas(page, 240);
+    if (!thumb) return;
+
+    var w = box.clientWidth || parseInt(box.style.width, 10) || 64;
+    var h = box.clientHeight || parseInt(box.style.height, 10) || 88;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    var c = box.querySelector('canvas.mini-thumb');
+    if (!c) {
+      box.innerHTML = '';
+      c = document.createElement('canvas');
+      c.className = 'mini-thumb';
+      c.style.width = w + 'px';
+      c.style.height = h + 'px';
+      c.style.display = 'block';
+      box.appendChild(c);
+    }
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var rot = App.Units.normalizeRot(page.rotation || 0);
+    var swapped = (rot === 90 || rot === 270);
+    var dw = swapped ? h : w;
+    var dh = swapped ? w : h;
+    ctx.translate(w / 2, h / 2);
+    if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+    ctx.drawImage(thumb, -dw / 2, -dh / 2, dw, dh);
+  }
+
+  function hydrateVisiblePageThumbs() {
+    if (!App.PdfThumbs || !App.PdfThumbs.isEnabled()) return;
+    var grid = $('pages-grid');
+    if (!grid) return;
+
+    if (thumbObserver) thumbObserver.disconnect();
+    var boxes = grid.querySelectorAll('[data-thumb-idx]');
+    if (!boxes.length) return;
+
+    if ('IntersectionObserver' in window) {
+      thumbObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          var idx = Number(en.target.dataset.thumbIdx);
+          var page = App.State.data.pages[idx];
+          if (page) drawThumbIntoCard(en.target, page);
+        });
+      }, { root: grid, rootMargin: '120px' });
+
+      boxes.forEach(function (b) { thumbObserver.observe(b); });
+    } else {
+      // Fallback: hydrate first 12 cards
+      for (var i = 0; i < Math.min(12, boxes.length); i++) {
+        var idx = Number(boxes[i].dataset.thumbIdx);
+        drawThumbIntoCard(boxes[i], App.State.data.pages[idx]);
+      }
+    }
   }
 
   function escapeHtml(str) {
@@ -191,6 +256,12 @@
     $('btn-pages-undo').addEventListener('click', function () { App.State.undoPages(); });
 
     App.on('pages:changed', renderPagesGrid);
+    App.on('thumbnails:updated', function () {
+      if (App.State.data.activeTab === 'pages') hydrateVisiblePageThumbs();
+    });
+    App.on('preview-lib:ready', function () {
+      if (App.State.data.activeTab === 'pages') hydrateVisiblePageThumbs();
+    });
   }
 
   App.UiPages = { init: init, render: renderPagesGrid };

@@ -1,65 +1,160 @@
-/* Offline-first pdf-lib loader: tries local libs/pdf-lib.min.js first, falls back to CDN */
+/* Offline-first loader for pdf-lib (editing/export) and PDF.js v3 (lightweight page previews) */
 (function (App) {
   'use strict';
 
-  var SOURCES = [
-    { url: 'libs/pdf-lib.min.js', mode: 'local', label: 'Offline Ready (Local)' },
-    { url: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', mode: 'cdn', label: 'Online CDN (Run get-libs for offline)' },
-    { url: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js', mode: 'cdn', label: 'Online CDN (Run get-libs for offline)' }
+  var PDFLIB_SOURCES = [
+    { url: 'libs/pdf-lib.min.js', mode: 'local' },
+    { url: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', mode: 'cdn' },
+    { url: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js', mode: 'cdn' }
   ];
 
-  var status = { ready: false, mode: 'loading' };
+  var PDFJS_SOURCES = [
+    {
+      url: 'libs/pdf.min.js',
+      workerUrl: 'libs/pdf.worker.min.js',
+      mode: 'local'
+    },
+    {
+      url: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js',
+      workerUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js',
+      mode: 'cdn'
+    },
+    {
+      url: 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/pdf.min.js',
+      workerUrl: 'https://unpkg.com/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js',
+      mode: 'cdn'
+    }
+  ];
 
-  function updateBadge(cls, text) {
+  var status = {
+    ready: false,
+    mode: 'loading',
+    previewReady: false,
+    previewMode: 'loading'
+  };
+
+  function updateBadge() {
     var el = document.getElementById('lib-status-badge');
     if (!el) return;
-    el.className = 'status-pill ' + cls;
-    el.textContent = text;
+    if (!status.ready) {
+      if (status.mode === 'error') {
+        el.className = 'status-pill status-error';
+        el.textContent = 'Missing libs/pdf-lib.min.js';
+      } else {
+        el.className = 'status-pill status-loading';
+        el.textContent = 'Loading PDF engine…';
+      }
+      return;
+    }
+
+    if (status.mode === 'local' && (!status.previewReady || status.previewMode === 'local')) {
+      el.className = 'status-pill status-local';
+      el.textContent = status.previewReady ? 'Offline Ready (Local)' : 'Offline Ready (Blueprint)';
+    } else if (status.mode === 'local' && status.previewMode === 'cdn') {
+      el.className = 'status-pill status-local';
+      el.textContent = 'Offline Core • Preview CDN';
+    } else {
+      el.className = 'status-pill status-cdn';
+      el.textContent = 'Online CDN (Save libs for offline)';
+    }
   }
 
-  function tryLoad(index) {
+  function loadScript(url, onOk, onErr) {
+    var s = document.createElement('script');
+    s.src = url;
+    s.async = true;
+    s.onload = onOk;
+    s.onerror = onErr;
+    document.head.appendChild(s);
+  }
+
+  function tryLoadPdfLib(index) {
     if (window.PDFLib) {
       status.ready = true;
       status.mode = 'local';
-      updateBadge('status-local', 'Offline Ready (Local)');
+      updateBadge();
       App.emit('lib:ready', status);
       return;
     }
-
-    if (index >= SOURCES.length) {
+    if (index >= PDFLIB_SOURCES.length) {
       status.ready = false;
       status.mode = 'error';
-      updateBadge('status-error', 'Missing libs/pdf-lib.min.js');
+      updateBadge();
       App.emit('lib:error', status);
       return;
     }
-
-    var src = SOURCES[index];
-    var script = document.createElement('script');
-    script.src = src.url;
-    script.async = true;
-
-    script.onload = function () {
+    var src = PDFLIB_SOURCES[index];
+    loadScript(src.url, function () {
       if (window.PDFLib) {
         status.ready = true;
         status.mode = src.mode;
-        updateBadge(src.mode === 'local' ? 'status-local' : 'status-cdn', src.label);
+        updateBadge();
         App.emit('lib:ready', status);
       } else {
-        tryLoad(index + 1);
+        tryLoadPdfLib(index + 1);
       }
-    };
+    }, function () {
+      tryLoadPdfLib(index + 1);
+    });
+  }
 
-    script.onerror = function () {
-      tryLoad(index + 1);
-    };
+  function finishPdfJs(src) {
+    var lib = window.pdfjsLib;
+    if (!lib) return;
 
-    document.head.appendChild(script);
+    // On file:// protocol, browsers block Web Workers; load worker script directly for main-thread fake worker
+    if (window.location.protocol === 'file:') {
+      loadScript(src.workerUrl, function () {
+        status.previewReady = true;
+        status.previewMode = src.mode;
+        updateBadge();
+        App.emit('preview-lib:ready', status);
+      }, function () {
+        // Still mark ready; PDF.js can fall back or we gracefully fall back to blueprint
+        status.previewReady = true;
+        status.previewMode = src.mode;
+        updateBadge();
+        App.emit('preview-lib:ready', status);
+      });
+    } else {
+      lib.GlobalWorkerOptions.workerSrc = src.workerUrl;
+      status.previewReady = true;
+      status.previewMode = src.mode;
+      updateBadge();
+      App.emit('preview-lib:ready', status);
+    }
+  }
+
+  function tryLoadPdfJs(index) {
+    if (window.pdfjsLib) {
+      finishPdfJs(PDFJS_SOURCES[0]);
+      return;
+    }
+    if (index >= PDFJS_SOURCES.length) {
+      status.previewReady = false;
+      status.previewMode = 'none';
+      updateBadge();
+      return;
+    }
+    var src = PDFJS_SOURCES[index];
+    loadScript(src.url, function () {
+      if (window.pdfjsLib) {
+        finishPdfJs(src);
+      } else {
+        tryLoadPdfJs(index + 1);
+      }
+    }, function () {
+      tryLoadPdfJs(index + 1);
+    });
   }
 
   App.LibLoader = {
-    init: function () { tryLoad(0); },
+    init: function () {
+      tryLoadPdfLib(0);
+      tryLoadPdfJs(0);
+    },
     isReady: function () { return status.ready && !!window.PDFLib; },
+    isPreviewReady: function () { return status.previewReady && !!window.pdfjsLib; },
     getStatus: function () { return status; }
   };
 })(window.SheetForge);

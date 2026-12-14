@@ -53,6 +53,7 @@
     $('shared-pdf-loader').hidden = (tabName === 'image');
     $('stage-pages').classList.toggle('active', tabName === 'pages');
     $('stage-canvas').classList.toggle('active', tabName !== 'pages');
+    if ($('wrap-live-preview')) $('wrap-live-preview').hidden = (tabName === 'image');
 
     if (tabName === 'booklet') App.UiBooklet.updateSummary();
     if (tabName === 'grid') App.UiGrid.updateSummary();
@@ -206,6 +207,27 @@
     // Redraw canvas neatly on window resize
     window.addEventListener('resize', function () {
       if (App.State.data.activeTab !== 'pages') App.Preview.scheduleRender();
+    });
+
+    // Live page preview toggle (real PDF thumbnails vs blueprint mode)
+    var liveChk = $('chk-live-preview');
+    if (liveChk) {
+      liveChk.addEventListener('change', function () {
+        App.PdfThumbs.setEnabled(liveChk.checked);
+        if (App.State.data.activeTab === 'pages') App.UiPages.render();
+        else App.Preview.scheduleRender();
+      });
+    }
+
+    App.on('thumbnails:updated', function () {
+      if (App.State.data.activeTab === 'booklet' || App.State.data.activeTab === 'grid') {
+        App.Preview.scheduleRender();
+      }
+    });
+    App.on('preview-lib:ready', function () {
+      if (App.State.data.activeTab === 'booklet' || App.State.data.activeTab === 'grid') {
+        App.Preview.scheduleRender();
+      }
     });
 
     App.on('files:changed', renderLoadedFilesList);
