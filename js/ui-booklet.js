@@ -64,22 +64,34 @@
       el.addEventListener('change', syncFromInputs);
     });
 
+    function syncViewToggleUI() {
+      var toggle = $('bk-view-toggle');
+      if (!toggle) return;
+      var cur = App.State.data.booklet.previewMode || 'printer';
+      var btns = toggle.querySelectorAll('button[data-bk-view]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-bk-view') === cur);
+      }
+    }
+
     var toggle = $('bk-view-toggle');
     if (toggle) {
-      toggle.addEventListener('click', function (e) {
-        var btn = e.target.closest('button[data-bk-view]');
-        if (!btn) return;
-        var mode = btn.dataset.bkView === 'book' ? 'book' : 'printer';
-        if (App.State.data.booklet.previewMode === mode) return;
-        App.State.data.booklet.previewMode = mode;
-        App.State.data.previewSheetIndex = 0;
-
-        toggle.querySelectorAll('.seg-btn').forEach(function (b) {
-          b.classList.toggle('active', b === btn);
-        });
-        updateSummary();
-        App.Preview.scheduleRender();
-      });
+      var viewBtns = toggle.querySelectorAll('button[data-bk-view]');
+      for (var j = 0; j < viewBtns.length; j++) {
+        (function (btn) {
+          btn.addEventListener('click', function () {
+            var mode = btn.getAttribute('data-bk-view') === 'book' ? 'book' : 'printer';
+            App.State.data.booklet.previewMode = mode;
+            App.State.data.previewSheetIndex = 0;
+            syncViewToggleUI();
+            updateSummary();
+            if (App.State.data.activeTab === 'booklet') {
+              App.Preview.scheduleRender();
+            }
+          });
+        })(viewBtns[j]);
+      }
+      syncViewToggleUI();
     }
 
     App.on('pages:changed', function () {

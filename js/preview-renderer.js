@@ -290,6 +290,12 @@
 
   function renderBookletFoldedBook(canvas, maxW, maxH) {
     var state = App.State.data;
+    if (!App.EngineBooklet || typeof App.EngineBooklet.computeBookletReaderPlan !== 'function') {
+      App.DOM.showToast('js/engine-booklet.js is out of date — re-upload it and hard-refresh.', 'error');
+      App.State.data.booklet.previewMode = 'printer';
+      renderBooklet(canvas, maxW, maxH);
+      return;
+    }
     var plan = App.EngineBooklet.computeBookletReaderPlan(state.pages, state.booklet);
     canvas.classList.remove('draggable');
 
