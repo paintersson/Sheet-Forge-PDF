@@ -1,5 +1,5 @@
 /* Offline Service Worker: Network-First for app files (fresh GitHub Pages updates), Cache-First for libs/icons */
-var CACHE_NAME = 'sheetforge-pdf-v7';
+var CACHE_NAME = 'sheetforge-pdf-v8';
 var ASSETS = [
   './',
   './index.html',
