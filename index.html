@@ -575,9 +575,13 @@
       <div id="stage-canvas" class="stage-view">
         <div class="stage-bar">
           <span id="canvas-stage-title" class="stage-title">Sheet Preview</span>
-          <div class="inline-group">
+          <div class="inline-group stage-controls">
+            <div id="bk-view-toggle" class="segmented segmented-compact" hidden title="Preview only: switch between print-ready imposed sheets and folded book reading order. Export PDF always outputs imposed print sheets.">
+              <button type="button" class="seg-btn active" data-bk-view="printer">Print Sheets (PDF)</button>
+              <button type="button" class="seg-btn" data-bk-view="book">Folded Book</button>
+            </div>
             <span id="canvas-stage-meta" class="stage-sub mono">—</span>
-            <label id="wrap-live-preview" class="checkbox-inline" style="margin-left:10px" title="Render real PDF pages inside sheet preview (uncheck for blueprint mode)">
+            <label id="wrap-live-preview" class="checkbox-inline" title="Render real PDF pages inside sheet preview (uncheck for blueprint mode)">
               <input id="chk-live-preview" type="checkbox" checked />
               <span>Page Previews</span>
             </label>
