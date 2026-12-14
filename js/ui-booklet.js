@@ -37,7 +37,7 @@
     bk.drawCropMarks      = $('bk-crop-marks').checked;
     bk.drawSpineShadow    = $('bk-spine-shadow').checked;
     bk.spineShadowStrength= App.Units.clamp(Number($('bk-shadow-strength').value) || 22, 5, 45);
-    bk.spineShadowWidthMm = App.Units.clamp(Number($('bk-shadow-width').value) || 14, 4, 40);
+    bk.spineShadowWidthMm = App.Units.clamp(Number($('bk-shadow-width').value) || 22, 4, 60);
 
     $('bk-shadow-val').textContent = bk.spineShadowStrength + '%';
     $('bk-shadow-opts').hidden     = !bk.drawSpineShadow;

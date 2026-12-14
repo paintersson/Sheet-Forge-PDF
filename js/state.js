@@ -28,7 +28,7 @@
       drawCropMarks: false,
       drawSpineShadow: true,
       spineShadowStrength: 22,
-      spineShadowWidthMm: 14
+      spineShadowWidthMm: 22
     },
 
     grid: {

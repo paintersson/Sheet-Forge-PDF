@@ -203,24 +203,21 @@
       }
     });
 
-    // Subtle 3D book spine shadow overlay
+    // Subtle 3D book spine shadow overlay (preview-only; spans full sheet height edge-to-edge)
     if (state.booklet.drawSpineShadow) {
-      var bounds = App.EngineBooklet.getShadowVerticalBounds(sh, plan.sheetHeightPt);
       var spanPt = Math.min(
-        plan.sheetWidthPt * 0.25,
-        App.Units.mmToPt(Math.max(4, Number(state.booklet.spineShadowWidthMm) || 14))
+        plan.sheetWidthPt * 0.32,
+        App.Units.mmToPt(Math.max(4, Number(state.booklet.spineShadowWidthMm) || 22))
       );
       var peak = App.Units.clamp((Number(state.booklet.spineShadowStrength) || 22) / 100, 0.04, 0.5);
       var cxPx = view.cssW / 2;
       var leftPx = spanPt * 1.08 * sc;
       var rightPx = spanPt * 0.92 * sc;
-      var syPx = bounds.top * sc;
-      var shPx = bounds.height * sc;
 
       var grad = ctx.createLinearGradient(cxPx - leftPx, 0, cxPx + rightPx, 0);
       var midStop = leftPx / (leftPx + rightPx);
       grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
-      grad.addColorStop(midStop * 0.55, 'rgba(15, 23, 42, ' + (peak * 0.16).toFixed(3) + ')');
+      grad.addColorStop(midStop * 0.52, 'rgba(15, 23, 42, ' + (peak * 0.16).toFixed(3) + ')');
       grad.addColorStop(midStop * 0.84, 'rgba(15, 23, 42, ' + (peak * 0.56).toFixed(3) + ')');
       grad.addColorStop(midStop, 'rgba(15, 23, 42, ' + Math.min(0.65, peak * 1.15).toFixed(3) + ')');
       grad.addColorStop(midStop + (1 - midStop) * 0.16, 'rgba(15, 23, 42, ' + (peak * 0.44).toFixed(3) + ')');
@@ -228,11 +225,11 @@
       grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
 
       ctx.fillStyle = grad;
-      ctx.fillRect(cxPx - leftPx, syPx, leftPx + rightPx, shPx);
+      ctx.fillRect(cxPx - leftPx, 0, leftPx + rightPx, view.cssH);
 
-      // Subtle paper crest highlight just right of the center crease
+      // Subtle paper crest highlight just right of the center crease (full sheet height)
       ctx.fillStyle = 'rgba(255, 255, 255, ' + (peak * 0.25).toFixed(3) + ')';
-      ctx.fillRect(cxPx + 1.5, syPx, Math.max(1.5, rightPx * 0.08), shPx);
+      ctx.fillRect(cxPx + 1.5, 0, Math.max(1.5, rightPx * 0.08), view.cssH);
     }
 
     // Optional fold center line

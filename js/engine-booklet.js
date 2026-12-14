@@ -220,18 +220,6 @@
         });
       }
 
-      // Optional subtle 3D book spine shadow along center crease
-      if (cfg.drawSpineShadow) {
-        var bounds = getShadowVerticalBounds(sh, plan.sheetHeightPt);
-        var spanPt = Math.min(
-          plan.sheetWidthPt * 0.25,
-          App.Units.mmToPt(Math.max(4, Number(cfg.spineShadowWidthMm) || 14))
-        );
-        var peakAlpha = App.Units.clamp((Number(cfg.spineShadowStrength) || 22) / 100, 0.04, 0.5);
-        var shadowPdfY = plan.sheetHeightPt - bounds.bottom;
-        drawBookletSpineShadow(outPage, plan.sheetWidthPt / 2, shadowPdfY, bounds.height, spanPt, peakAlpha, PDFLib);
-      }
-
       // Optional dashed center fold line
       if (cfg.drawFoldLine) {
         var cx = plan.sheetWidthPt / 2;
@@ -268,87 +256,8 @@
     });
   }
 
-  /**
-   * Aligns the 3D spine shadow vertically with the top and bottom edges of the pages
-   * on the sheet (in top-down coordinates), falling back to sheet margins if empty.
-   */
-  function getShadowVerticalBounds(sheet, sheetHeightPt) {
-    var top = sheet.marginPt;
-    var bottom = sheetHeightPt - sheet.marginPt;
-    if (sheet.slots && sheet.slots.length) {
-      var minY = Infinity;
-      var maxY = -Infinity;
-      for (var i = 0; i < sheet.slots.length; i++) {
-        var sl = sheet.slots[i];
-        if (sl.y < minY) minY = sl.y;
-        if (sl.y + sl.height > maxY) maxY = sl.y + sl.height;
-      }
-      if (minY < maxY && isFinite(minY)) {
-        top = minY;
-        bottom = maxY;
-      }
-    }
-    return { top: top, bottom: bottom, height: Math.max(4, bottom - top) };
-  }
-
-  /**
-   * Draws a silky, zero-raster 3D book-fold shadow along the center crease using
-   * thin translucent vector bands with curved cubic falloff and subtle left-light asymmetry.
-   */
-  function drawBookletSpineShadow(page, cx, yBottom, height, spanPt, peakAlpha, PDFLib) {
-    var steps = 22;
-    var black = PDFLib.rgb(0, 0, 0);
-    var leftSpan = spanPt * 1.08;
-    var rightSpan = spanPt * 0.92;
-    var lw = leftSpan / steps;
-    var rw = rightSpan / steps;
-
-    for (var i = 0; i < steps; i++) {
-      // Sample midpoint of each strip so opacity tapers cleanly to 0 at the outer edge
-      var t = (i + 0.5) / steps;
-      var falloff = Math.pow(1 - t, 2.35);
-
-      // Left page slope (slightly deeper to mimic natural top-left directional light)
-      var alphaL = peakAlpha * falloff;
-      if (alphaL > 0.002) {
-        page.drawRectangle({
-          x: cx - (i + 1) * lw,
-          y: yBottom,
-          width: lw + 0.15, // tiny 0.15pt overlap prevents PDF viewer hairline seams
-          height: height,
-          color: black,
-          opacity: alphaL
-        });
-      }
-
-      // Right page slope (slightly softer)
-      var alphaR = peakAlpha * 0.8 * falloff;
-      if (alphaR > 0.002) {
-        page.drawRectangle({
-          x: cx + i * rw,
-          y: yBottom,
-          width: rw + 0.15,
-          height: height,
-          color: black,
-          opacity: alphaR
-        });
-      }
-    }
-
-    // Subtle deep valley right at the physical binding crease
-    page.drawRectangle({
-      x: cx - 0.55,
-      y: yBottom,
-      width: 1.1,
-      height: height,
-      color: black,
-      opacity: Math.min(0.45, peakAlpha * 0.55)
-    });
-  }
-
   App.EngineBooklet = {
     computeBookletPlan: computeBookletPlan,
-    getShadowVerticalBounds: getShadowVerticalBounds,
     exportBookletPdf: exportBookletPdf
   };
 })(window.SheetForge);
