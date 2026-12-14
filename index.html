@@ -575,7 +575,13 @@
       <div id="stage-canvas" class="stage-view">
         <div class="stage-bar">
           <span id="canvas-stage-title" class="stage-title">Sheet Preview</span>
-          <span id="canvas-stage-meta" class="stage-sub mono">—</span>
+          <div class="inline-group">
+            <span id="canvas-stage-meta" class="stage-sub mono">—</span>
+            <label id="wrap-live-preview" class="checkbox-inline" style="margin-left:10px" title="Render real PDF pages inside sheet preview (uncheck for blueprint mode)">
+              <input id="chk-live-preview" type="checkbox" checked />
+              <span>Page Previews</span>
+            </label>
+          </div>
         </div>
 
         <div class="canvas-wrap" id="canvas-wrap">
@@ -601,6 +607,7 @@
   <script src="js/dom-helpers.js"></script>
   <script src="js/state.js"></script>
   <script src="js/pdf-loader.js"></script>
+  <script src="js/pdf-thumbnails.js"></script>
   <script src="js/engine-pages.js"></script>
   <script src="js/engine-booklet.js"></script>
   <script src="js/engine-grid.js"></script>

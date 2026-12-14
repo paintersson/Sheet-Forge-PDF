@@ -1,5 +1,5 @@
 /* Lightweight Cache-First Service Worker for 100% Offline GitHub Pages usage */
-var CACHE_NAME = 'sheetforge-pdf-v3';
+var CACHE_NAME = 'sheetforge-pdf-v4';
 var ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,8 @@ var ASSETS = [
   './css/components.css',
   './css/preview.css',
   './libs/pdf-lib.min.js',
+  './libs/pdf.min.js',
+  './libs/pdf.worker.min.js',
   './js/namespace.js',
   './js/lib-loader.js',
   './js/constants.js',
@@ -19,6 +21,7 @@ var ASSETS = [
   './js/dom-helpers.js',
   './js/state.js',
   './js/pdf-loader.js',
+  './js/pdf-thumbnails.js',
   './js/engine-pages.js',
   './js/engine-booklet.js',
   './js/engine-grid.js',
