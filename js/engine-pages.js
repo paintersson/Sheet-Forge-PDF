@@ -4,11 +4,9 @@
 
   function getReferenceDimensions(refMode, insertIndex) {
     var pages = App.State.data.pages;
-    if (refMode === 'A4') {
-      return { widthPt: App.Units.mmToPt(210), heightPt: App.Units.mmToPt(297) };
-    }
-    if (refMode === 'Letter') {
-      return { widthPt: App.Units.mmToPt(215.9), heightPt: App.Units.mmToPt(279.4) };
+    var preset = App.Constants.PAPER_MM[refMode];
+    if (preset) {
+      return { widthPt: App.Units.mmToPt(preset.w), heightPt: App.Units.mmToPt(preset.h) };
     }
     if (pages.length === 0) {
       return { widthPt: App.Units.mmToPt(210), heightPt: App.Units.mmToPt(297) };
