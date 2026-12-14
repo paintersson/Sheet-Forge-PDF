@@ -1,5 +1,5 @@
 /* Lightweight Cache-First Service Worker for 100% Offline GitHub Pages usage */
-var CACHE_NAME = 'sheetforge-pdf-v2';
+var CACHE_NAME = 'sheetforge-pdf-v3';
 var ASSETS = [
   './',
   './index.html',
