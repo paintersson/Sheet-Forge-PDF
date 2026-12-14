@@ -1,0 +1,332 @@
+/* Ultra-lightweight 2D Canvas preview renderer (rAF-throttled, near-zero RAM, interactive drag for images) */
+(function (App) {
+  'use strict';
+
+  var rafPending = false;
+  var lastScale = 1; // pt -> css px scale used for canvas drag in image mode
+
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    window.requestAnimationFrame(function () {
+      rafPending = false;
+      renderNow();
+    });
+  }
+
+  function renderNow() {
+    var state = App.State.data;
+    if (state.activeTab === 'pages') return;
+
+    var canvas = App.DOM.$('preview-canvas');
+    var wrap = App.DOM.$('canvas-wrap');
+    if (!canvas || !wrap) return;
+
+    var maxW = Math.max(200, wrap.clientWidth - 28);
+    var maxH = Math.max(200, wrap.clientHeight - 28);
+
+    if (state.activeTab === 'booklet') {
+      renderBooklet(canvas, maxW, maxH);
+    } else if (state.activeTab === 'grid') {
+      renderGrid(canvas, maxW, maxH);
+    } else if (state.activeTab === 'image') {
+      renderImage(canvas, maxW, maxH);
+    }
+  }
+
+  function setupCanvasSize(canvas, sheetWpt, sheetHpt, maxW, maxH) {
+    var scale = Math.min(maxW / sheetWpt, maxH / sheetHpt);
+    lastScale = scale;
+    var cssW = Math.max(100, Math.round(sheetWpt * scale));
+    var cssH = Math.max(100, Math.round(sheetHpt * scale));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, cssW: cssW, cssH: cssH, scale: scale };
+  }
+
+  function drawEmptyCanvas(canvas, maxW, maxH, msg) {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.min(520, maxW);
+    var h = Math.min(340, maxH);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.classList.remove('draggable');
+
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#475569';
+    ctx.setLineDash([6, 5]);
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(msg, w / 2, h / 2);
+  }
+
+  function updatePager(current, total, title, meta) {
+    App.DOM.$('canvas-stage-title').textContent = title;
+    App.DOM.$('canvas-stage-meta').textContent = meta;
+    App.DOM.$('sheet-counter').textContent = total > 0 ? ('Sheet ' + (current + 1) + ' / ' + total) : 'Sheet 0 / 0';
+    App.DOM.$('btn-sheet-prev').disabled = current <= 0;
+    App.DOM.$('btn-sheet-next').disabled = current >= total - 1;
+  }
+
+  // ---- BOOKLET PREVIEW ----
+  function renderBooklet(canvas, maxW, maxH) {
+    var state = App.State.data;
+    var plan = App.EngineBooklet.computeBookletPlan(state.pages, state.booklet);
+    canvas.classList.remove('draggable');
+
+    if (!plan.sheets.length) {
+      updatePager(0, 0, 'Booklet Preview', 'Load a PDF to preview saddle-stitch order');
+      drawEmptyCanvas(canvas, maxW, maxH, 'Drop a PDF to preview Booklet imposition');
+      return;
+    }
+
+    var idx = App.Units.clamp(state.previewSheetIndex, 0, plan.sheets.length - 1);
+    state.previewSheetIndex = idx;
+    var sh = plan.sheets[idx];
+
+    var wMm = App.Units.round1(App.Units.ptToMm(plan.sheetWidthPt));
+    var hMm = App.Units.round1(App.Units.ptToMm(plan.sheetHeightPt));
+    var sideLabel = 'Physical Sheet ' + sh.sheetNum + ' — ' + sh.side.toUpperCase() + (sh.rotate180 ? ' (Rotated 180°)' : '');
+    updatePager(idx, plan.sheets.length, 'Booklet: ' + sideLabel, wMm + ' × ' + hMm + ' mm');
+
+    var view = setupCanvasSize(canvas, plan.sheetWidthPt, plan.sheetHeightPt, maxW, maxH);
+    var ctx = view.ctx, sc = view.scale;
+
+    // White sheet background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, view.cssW, view.cssH);
+
+    // Center gutter shading
+    if (sh.gutterPt > 0) {
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.08)';
+      var gx = (plan.sheetWidthPt / 2 - sh.gutterPt / 2) * sc;
+      ctx.fillRect(gx, 0, sh.gutterPt * sc, view.cssH);
+    }
+
+    // Slots
+    sh.slots.forEach(function (sl) {
+      var x = sl.x * sc, y = sl.y * sc, w = sl.width * sc, h = sl.height * sc;
+      ctx.fillStyle = sl.isBlank ? '#f8fafc' : '#e0f2fe';
+      ctx.strokeStyle = sl.isBlank ? '#cbd5e1' : '#0284c7';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      if (sh.rotate180) ctx.rotate(Math.PI);
+      ctx.fillStyle = sl.isBlank ? '#94a3b8' : '#0c4a6e';
+      ctx.font = '700 ' + Math.max(12, Math.min(24, w * 0.14)) + 'px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sl.isBlank ? 'BLANK' : ('Page ' + sl.pageNum), 0, -6);
+
+      ctx.font = '600 11px sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(sl.isBlank ? '(Auto-pad)' : '▲ Top', 0, 14);
+      ctx.restore();
+    });
+
+    // Fold center line
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(view.cssW / 2, 0);
+    ctx.lineTo(view.cssW / 2, view.cssH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // ---- GRID PREVIEW ----
+  function renderGrid(canvas, maxW, maxH) {
+    var state = App.State.data;
+    var plan = App.EngineGrid.computeGridPlan(state.pages, state.grid);
+    canvas.classList.remove('draggable');
+
+    if (!plan.sheets.length) {
+      updatePager(0, 0, 'Grid / Multi-Up Preview', 'Load a PDF to preview grid sheet');
+      drawEmptyCanvas(canvas, maxW, maxH, 'Drop a PDF to arrange pages into a grid');
+      return;
+    }
+
+    var idx = App.Units.clamp(state.previewSheetIndex, 0, plan.sheets.length - 1);
+    state.previewSheetIndex = idx;
+    var sh = plan.sheets[idx];
+
+    var wMm = App.Units.round1(App.Units.ptToMm(plan.sheetWidthPt));
+    var hMm = App.Units.round1(App.Units.ptToMm(plan.sheetHeightPt));
+    var meta = wMm + '×' + hMm + 'mm • Item ' + plan.itemWmm + '×' + plan.itemHmm + 'mm • ' + plan.cols + '×' + plan.rows + ' (' + plan.perSheet + '/sheet)';
+    updatePager(idx, plan.sheets.length, 'Grid Sheet ' + (idx + 1) + (sh.isMirrored ? ' (Mirrored Back)' : ''), meta);
+
+    var view = setupCanvasSize(canvas, plan.sheetWidthPt, plan.sheetHeightPt, maxW, maxH);
+    var ctx = view.ctx, sc = view.scale;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, view.cssW, view.cssH);
+
+    // Margin guide
+    var m = plan.marginPt * sc;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(m, m, view.cssW - m * 2, view.cssH - m * 2);
+    ctx.setLineDash([]);
+
+    // Cells
+    sh.cells.forEach(function (cell) {
+      var x = cell.x * sc, y = cell.y * sc, w = cell.width * sc, h = cell.height * sc;
+      var isBlank = !cell.pageRef || cell.pageRef.isBlank;
+
+      ctx.fillStyle = isBlank ? '#f8fafc' : '#e0f2fe';
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = state.grid.drawCutBorder ? '#64748b' : '#0284c7';
+      ctx.lineWidth = 1;
+      if (state.grid.drawCutBorder) ctx.setLineDash([3, 3]);
+      ctx.strokeRect(x, y, w, h);
+      ctx.setLineDash([]);
+
+      // Crop marks preview
+      if (state.grid.drawCropMarks) {
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 0.9;
+        var off = 2, len = 5;
+        [[x, y, -1, -1], [x + w, y, 1, -1], [x, y + h, -1, 1], [x + w, y + h, 1, 1]].forEach(function (c) {
+          ctx.beginPath();
+          ctx.moveTo(c[0] + c[2] * off, c[1]);
+          ctx.lineTo(c[0] + c[2] * (off + len), c[1]);
+          ctx.moveTo(c[0], c[1] + c[3] * off);
+          ctx.lineTo(c[0], c[1] + c[3] * (off + len));
+          ctx.stroke();
+        });
+      }
+
+      ctx.fillStyle = '#0c4a6e';
+      ctx.font = '700 ' + Math.max(9, Math.min(15, Math.min(w, h) * 0.22)) + 'px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isBlank ? 'BLANK' : cell.label, x + w / 2, y + h / 2);
+    });
+  }
+
+  // ---- IMAGE TO PDF LIVE PREVIEW ----
+  function renderImage(canvas, maxW, maxH) {
+    var state = App.State.data;
+    var items = state.images.items;
+    if (!items.length) {
+      updatePager(0, 0, 'Image to PDF Preview', 'Drop PNG, JPG, or WebP images');
+      drawEmptyCanvas(canvas, maxW, maxH, 'Drop images in the sidebar to resize & position');
+      return;
+    }
+
+    var idx = App.Units.clamp(state.images.selectedIndex, 0, items.length - 1);
+    state.images.selectedIndex = idx;
+    var item = items[idx];
+    var layout = App.EngineImage.computeImageLayout(item);
+
+    var wMm = App.Units.round1(App.Units.ptToMm(layout.sheetWidthPt));
+    var hMm = App.Units.round1(App.Units.ptToMm(layout.sheetHeightPt));
+    updatePager(idx, items.length, 'Image: ' + item.name, wMm + ' × ' + hMm + ' mm • Drag image to reposition');
+
+    var view = setupCanvasSize(canvas, layout.sheetWidthPt, layout.sheetHeightPt, maxW, maxH);
+    var ctx = view.ctx, sc = view.scale;
+    canvas.classList.add('draggable');
+
+    // Page background
+    ctx.fillStyle = item.settings.bgColor || '#ffffff';
+    ctx.fillRect(0, 0, view.cssW, view.cssH);
+
+    var mBox = layout.marginBox;
+    var dBox = layout.drawBox;
+
+    // Draw actual image (clipped to margin box if enabled)
+    ctx.save();
+    if (item.settings.clipToMargins) {
+      ctx.beginPath();
+      ctx.rect(mBox.x * sc, mBox.y * sc, mBox.w * sc, mBox.h * sc);
+      ctx.clip();
+    }
+
+    var cx = (dBox.x + dBox.w / 2) * sc;
+    var cy = (dBox.y + dBox.h / 2) * sc;
+    var rotRad = (layout.rotation * Math.PI) / 180;
+    var swapped = (layout.rotation === 90 || layout.rotation === 270);
+    var drawW = (swapped ? dBox.h : dBox.w) * sc;
+    var drawH = (swapped ? dBox.w : dBox.h) * sc;
+
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+    ctx.drawImage(item.imgEl, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
+
+    // Margin box guide overlay
+    ctx.strokeStyle = 'rgba(2, 132, 199, 0.75)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(mBox.x * sc, mBox.y * sc, mBox.w * sc, mBox.h * sc);
+    ctx.setLineDash([]);
+  }
+
+  // Interactive canvas drag to reposition image smoothly
+  function initCanvasDrag() {
+    var canvas = App.DOM.$('preview-canvas');
+    if (!canvas) return;
+    var dragging = false;
+    var startX = 0, startY = 0;
+    var startOffX = 0, startOffY = 0;
+
+    canvas.addEventListener('pointerdown', function (e) {
+      if (App.State.data.activeTab !== 'image') return;
+      var item = App.State.getSelectedImage();
+      if (!item) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startOffX = Number(item.settings.offsetXmm) || 0;
+      startOffY = Number(item.settings.offsetYmm) || 0;
+      canvas.classList.add('dragging');
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      var item = App.State.getSelectedImage();
+      if (!item) return;
+      var dxPt = (e.clientX - startX) / Math.max(0.01, lastScale);
+      var dyPt = (e.clientY - startY) / Math.max(0.01, lastScale);
+      item.settings.offsetXmm = App.Units.round1(startOffX + App.Units.ptToMm(dxPt));
+      item.settings.offsetYmm = App.Units.round1(startOffY + App.Units.ptToMm(dyPt));
+      App.DOM.$('img-off-x').value = item.settings.offsetXmm;
+      App.DOM.$('img-off-y').value = item.settings.offsetYmm;
+      scheduleRender();
+    });
+
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      canvas.classList.remove('dragging');
+    }
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+  }
+
+  App.Preview = {
+    scheduleRender: scheduleRender,
+    initCanvasDrag: initCanvasDrag
+  };
+})(window.SheetForge);
