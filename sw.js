@@ -1,5 +1,5 @@
-/* Lightweight Cache-First Service Worker for 100% Offline GitHub Pages usage */
-var CACHE_NAME = 'sheetforge-pdf-v6';
+/* Offline Service Worker: Network-First for app files (fresh GitHub Pages updates), Cache-First for libs/icons */
+var CACHE_NAME = 'sheetforge-pdf-v7';
 var ASSETS = [
   './',
   './index.html',
@@ -37,9 +37,11 @@ var ASSETS = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      // Cache each asset individually so missing optional files don't break install
       return Promise.all(ASSETS.map(function (url) {
-        return cache.add(url).catch(function () {});
+        var req = new Request(url, { cache: 'reload' });
+        return fetch(req).then(function (resp) {
+          if (resp && resp.ok) return cache.put(url, resp);
+        }).catch(function () {});
       }));
     })
   );
@@ -59,9 +61,36 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
+
+  var url = event.request.url;
+  var isStaticLibOrIcon = url.indexOf('/libs/') !== -1 || url.indexOf('/icons/') !== -1;
+
+  // Heavy libraries & icons: Cache-First for instant offline startup
+  if (isStaticLibOrIcon) {
+    event.respondWith(
+      caches.match(event.request).then(function (cached) {
+        return cached || fetch(event.request).then(function (resp) {
+          if (resp && resp.ok) {
+            var clone = resp.clone();
+            caches.open(CACHE_NAME).then(function (c) { c.put(event.request, clone); });
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
+
+  // App code (HTML/CSS/JS): Network-First when online, seamless Cache fallback when offline
   event.respondWith(
-    caches.match(event.request).then(function (cached) {
-      return cached || fetch(event.request);
+    fetch(event.request).then(function (resp) {
+      if (resp && resp.ok) {
+        var clone = resp.clone();
+        caches.open(CACHE_NAME).then(function (c) { c.put(event.request, clone); });
+      }
+      return resp;
+    }).catch(function () {
+      return caches.match(event.request);
     })
   );
 });
